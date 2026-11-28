@@ -29,13 +29,18 @@ export interface Audit {
   startedAt: string;
   completedAt?: string;
 }
+export interface LocalProfile {
+  name: string;
+  contact: string;
+}
 export interface State {
   version: 1;
   slots: Slot[];
   logs: Log[];
   audits: Audit[];
   lang: Lang;
-  profile: { name: string; contact: string; demo: boolean } | null;
+  profile: (LocalProfile & { demo: boolean }) | null;
+  localProfile: LocalProfile | null;
 }
 export const STORAGE_KEY = "safia-storage-v1";
 export const initialState = (): State => ({
@@ -45,7 +50,16 @@ export const initialState = (): State => ({
   audits: [],
   lang: "ru",
   profile: null,
+  localProfile: null,
 });
+function restoreLocalProfile(
+  profile: LocalProfile | null | undefined,
+): LocalProfile | null {
+  if (typeof profile?.name !== "string" || typeof profile.contact !== "string")
+    return null;
+  const name = profile.name.trim();
+  return name ? { name, contact: profile.contact.trim() } : null;
+}
 export function restoreState(raw: string | null): State {
   if (!raw) return initialState();
   try {
@@ -113,16 +127,15 @@ export function restoreState(raw: string | null): State {
         a.slotIds.every((id) => Number.isFinite(a.baseline[id])) &&
         Object.values(a.results).every((n) => Number.isFinite(n) && n >= 0),
     );
+    const storedProfile = restoreLocalProfile(value.profile);
+    const demo = value.profile?.demo === true;
+    const oldDemo =
+      demo && storedProfile && /^(Азиз|Aziz)$/i.test(storedProfile.name);
     const profile =
-      value.profile &&
-      typeof value.profile.name === "string" &&
-      typeof value.profile.contact === "string"
-        ? {
-            name: value.profile.name,
-            contact: value.profile.contact,
-            demo: !!value.profile.demo,
-          }
-        : null;
+      storedProfile && !oldDemo ? { ...storedProfile, demo } : null;
+    const localProfile =
+      restoreLocalProfile(value.localProfile) ??
+      (profile && !profile.demo ? storedProfile : null);
     const logs = value.logs.filter(
       (l) =>
         l &&
@@ -141,6 +154,7 @@ export function restoreState(raw: string | null): State {
       audits,
       lang: value.lang === "uz" ? "uz" : "ru",
       profile,
+      localProfile,
     };
   } catch {
     return initialState();

@@ -55,6 +55,29 @@ test("corrupted saves recover and expiration is based on calendar dates", () => 
   assert.equal(daysLeft(slot, new Date(2026, 10, 27, 23, 59)), 1);
 });
 
+test("local registration survives logout and replaces the legacy demo identity", () => {
+  const { localProfile: _localProfile, ...legacy } = initialState();
+  const account = { name: "Азиз", contact: "aziz@example.test" };
+  const registered = restoreState(JSON.stringify({
+    ...legacy,
+    profile: { ...account, demo: false },
+  }));
+  assert.deepEqual(registered.localProfile, account);
+
+  const loggedOut = restoreState(JSON.stringify({ ...registered, profile: null }));
+  assert.equal(loggedOut.profile, null);
+  assert.deepEqual(loggedOut.localProfile, account);
+
+  const demoState = changeQuantity(initialState(), legacy.slots[0].id, 9, "count");
+  const migratedDemo = restoreState(JSON.stringify({
+    ...demoState,
+    profile: { name: "Азиз", contact: "", demo: true },
+  }));
+  assert.equal(migratedDemo.profile, null);
+  assert.equal(migratedDemo.localProfile, null);
+  assert.equal(migratedDemo.slots[0].quantity, 9);
+});
+
 test("all public non-beverage records appear once in the unified catalog", () => {
   const drinkIds = new Set(
     snapshot.categories

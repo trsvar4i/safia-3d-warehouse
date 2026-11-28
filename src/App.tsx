@@ -66,6 +66,7 @@ import {
   validQuantity,
   type Audit,
   type Log,
+  type LocalProfile,
   type Reason,
   type State,
 } from "./inventory";
@@ -175,27 +176,41 @@ function Auth({
   t,
   lang,
   setLang,
-  signIn,
+  localProfile,
+  registerProfile,
+  resumeProfile,
+  openDemo,
 }: {
   t: Translate;
   lang: Lang;
   setLang: (l: Lang) => void;
-  signIn: (name: string, contact: string, demo: boolean) => void;
+  localProfile: LocalProfile | null;
+  registerProfile: (profile: LocalProfile) => void;
+  resumeProfile: () => void;
+  openDemo: () => void;
 }) {
-  const [register, setRegister] = useState(false);
+  const [newProfile, setNewProfile] = useState(false);
+  const register = !localProfile || newProfile;
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [error, setError] = useState(false);
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (!register) {
+      resumeProfile();
+      return;
+    }
+    const displayName = name.trim();
+    const contactValue = contact.trim();
+    if (!displayName) return;
     const validContact =
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) ||
-      /^\+?[\d\s()-]{9,20}$/.test(contact);
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactValue) ||
+      /^\+?[\d\s()-]{9,20}$/.test(contactValue);
     if (!validContact) {
       setError(true);
       return;
     }
-    signIn(name.trim(), contact.trim(), false);
+    registerProfile({ name: displayName, contact: contactValue });
   }
   return (
     <main className="auth">
@@ -241,52 +256,64 @@ function Auth({
           <p>
             {t("localProfile")} · {t("profileHint")}
           </p>
-          <div className="segmented">
-            <button
-              type="button"
-              className={!register ? "selected" : ""}
-              onClick={() => setRegister(false)}
-            >
-              {t("login")}
-            </button>
-            <button
-              type="button"
-              className={register ? "selected" : ""}
-              onClick={() => setRegister(true)}
-            >
-              {t("register")}
-            </button>
-          </div>
-          <label>
-            {t("name")}
-            <input
-              autoComplete="name"
-              pattern=".*\S.*"
-              required
-              maxLength={50}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={lang === "ru" ? "Например, Азиз" : "Masalan, Aziz"}
-            />
-          </label>
-          <label>
-            {t("contact")}
-            <input
-              required
-              maxLength={100}
-              autoComplete="email"
-              value={contact}
-              onChange={(e) => {
-                setContact(e.target.value);
-                setError(false);
-              }}
-              placeholder="aziz@safia.uz"
-              aria-invalid={error}
-            />
-          </label>
-          {error && <p className="field-error">{t("contactHint")}</p>}
+          {localProfile && (
+            <div className="segmented">
+              <button
+                type="button"
+                className={!register ? "selected" : ""}
+                aria-pressed={!register}
+                onClick={() => setNewProfile(false)}
+              >
+                {t("login")}
+              </button>
+              <button
+                type="button"
+                className={register ? "selected" : ""}
+                aria-pressed={register}
+                onClick={() => setNewProfile(true)}
+              >
+                {t("register")}
+              </button>
+            </div>
+          )}
+          {register && (
+            <>
+              <label>
+                {t("name")}
+                <input
+                  autoComplete="name"
+                  pattern=".*\S.*"
+                  required
+                  maxLength={50}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+              <label>
+                {t("contact")}
+                <input
+                  required
+                  maxLength={100}
+                  value={contact}
+                  onChange={(e) => {
+                    setContact(e.target.value);
+                    setError(false);
+                  }}
+                  aria-invalid={error}
+                  aria-describedby={
+                    error ? "registration-contact-error" : undefined
+                  }
+                />
+              </label>
+              {error && (
+                <p className="field-error" id="registration-contact-error">
+                  {t("contactHint")}
+                </p>
+              )}
+            </>
+          )}
           <button className="primary full" type="submit">
-            {t("enter")}
+            {register ? t("createProfile") : `${t("resumeAs")} ${localProfile?.name}`}
             <ArrowRight size={18} />
           </button>
           <div className="form-divider">
@@ -295,7 +322,7 @@ function Auth({
           <button
             type="button"
             className="secondary full"
-            onClick={() => signIn(lang === "ru" ? "Азиз" : "Aziz", "", true)}
+            onClick={openDemo}
           >
             <Sparkles size={18} />
             {t("demoEnter")}
@@ -608,12 +635,33 @@ export function App() {
   const priority = { empty: 0, expired: 0, expiring: 1, low: 2, available: 3 };
   filtered.sort((a, b) => priority[status(a)] - priority[status(b)]);
   const setLang = (lang: Lang) => commit((s) => ({ ...s, lang }));
-  const signIn = (name: string, contact: string, demo: boolean) =>
-    commit((s) => ({ ...s, profile: { name, contact, demo } }));
+  const registerProfile = (profile: LocalProfile) =>
+    commit((s) => ({
+      ...s,
+      localProfile: profile,
+      profile: { ...profile, demo: false },
+    }));
+  const resumeProfile = () =>
+    commit((s) =>
+      s.localProfile ? { ...s, profile: { ...s.localProfile, demo: false } } : s,
+    );
+  const openDemo = () =>
+    commit((s) => ({
+      ...s,
+      profile: { name: t("demoGuest"), contact: "", demo: true },
+    }));
   if (!state.profile)
     return (
       <>
-        <Auth t={t} lang={lang} setLang={setLang} signIn={signIn} />
+        <Auth
+          t={t}
+          lang={lang}
+          setLang={setLang}
+          localProfile={state.localProfile}
+          registerProfile={registerProfile}
+          resumeProfile={resumeProfile}
+          openDemo={openDemo}
+        />
         {storageError && (
           <div className="storage-error" role="alert">
             {t("storageError")}
@@ -632,10 +680,12 @@ export function App() {
           <Brand compact />
         </button>
         <div className="header-right">
-          <span className="demo-pill">
-            <span />
-            {t("demo")}
-          </span>
+          {state.profile.demo && (
+            <span className="demo-pill">
+              <span />
+              {t("demo")}
+            </span>
+          )}
           <ThemeToggle lang={lang} />
           <Language lang={lang} onChange={setLang} />
           <div className="profile-wrap">
@@ -659,7 +709,7 @@ export function App() {
                   onClick={() => setMenu(false)}
                 />
                 <div className="profile-menu">
-                  <span>{t("localProfile")}</span>
+                  <span>{t(state.profile.demo ? "demo" : "localProfile")}</span>
                   <strong>{state.profile.name}</strong>
                   <button
                     onClick={() => {
@@ -678,7 +728,11 @@ export function App() {
                     }}
                   >
                     <LogOut size={16} />
-                    {t("logout")}
+                    {t(
+                      state.profile.demo && !state.localProfile
+                        ? "createProfile"
+                        : "logout",
+                    )}
                   </button>
                 </div>
               </>
@@ -1352,6 +1406,7 @@ export function App() {
                   ...initialState(),
                   lang: s.lang,
                   profile: s.profile,
+                  localProfile: s.localProfile,
                 }));
                 setResetOpen(false);
                 setAuditId(null);
